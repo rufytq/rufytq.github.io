@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <!-- Bản tĩnh của blackhole/Index.html cho GitHub Pages (https://rufytq.github.io/tick/).
+       Nguồn: rufytq/toys blackhole/pages/tick/index.html. Không chứa secret: mọi request gửi kèm
+       Telegram initData và Apps Script tự xác thực (verifyInitData_) trước khi trả dữ liệu hay ghi. -->
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="robots" content="noindex">
+  <title>Tick món</title>
+  <style>
+    :root { --blue: #1877f2; --green: #2e7d32; --red: #e53935; --bg: #f0f2f5; --card: #fff; --muted: #65676b; --rail: 92px; }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); margin: 0; color: #1c1e21; }
+
+    .app-header { position: sticky; top: 0; z-index: 1000; display: flex; justify-content: space-between; align-items: center;
+      background: rgba(255,255,255,0.96); backdrop-filter: blur(5px); padding: 10px 14px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); }
+    h2 { font-size: 16px; margin: 0; }
+    .grand-total { background: #e7f3ff; color: var(--blue); font-weight: bold; font-size: 15px; padding: 5px 12px; border-radius: 20px; }
+
+    #loader { text-align: center; margin-top: 50px; font-style: italic; color: #666; font-size: 15px; padding: 0 16px; }
+
+    /* Bố cục: thanh món bên trái (gần ngón cái tay trái của admin) + bảng chọn bên phải */
+    #app { display: none; }
+    #app.ready { display: flex; align-items: flex-start; }
+    #sideNav { position: sticky; top: 52px; width: var(--rail); flex: none; height: calc(100vh - 52px - 76px);
+      overflow-y: auto; padding: 8px 6px; display: flex; flex-direction: column; gap: 6px; }
+    .nav-btn { position: relative; background: var(--card); border: 2px solid transparent; border-radius: 12px; padding: 9px 6px;
+      font-size: 12px; line-height: 1.25; text-align: center; cursor: pointer; word-break: break-word; box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+    .nav-btn .nav-price { display: block; color: var(--muted); font-size: 11px; font-weight: normal; margin-top: 2px; }
+    .nav-btn.active { border-color: var(--blue); background: #e7f3ff; color: var(--blue); font-weight: bold; }
+    .nav-btn.nav-them { color: var(--green); }
+    .nav-btn.nav-them.active { border-color: var(--green); background: #e8f5e9; }
+    .nav-count { position: absolute; top: -5px; right: -4px; background: var(--red); color: #fff; font-size: 11px; font-weight: bold;
+      min-width: 18px; padding: 1px 4px; border-radius: 9px; }
+
+    #panel { flex: 1; min-width: 0; padding: 8px 10px 96px 4px; }
+    .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 4px 0 10px; }
+    .panel-title { font-weight: bold; font-size: 16px; }
+    .panel-sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+    .head-actions { display: flex; gap: 6px; flex: none; }
+    .mini-btn { border: 1px solid #ccd0d5; background: var(--card); border-radius: 18px; padding: 7px 10px; font-size: 13px; cursor: pointer; }
+    .mini-btn:active { background: #e4e6eb; }
+
+    /* Lưới tên: chạm để tick, kéo qua nhiều ô (mọi hướng) để tick hàng loạt */
+    .tile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+    .tile { min-height: 48px; display: flex; align-items: center; justify-content: center; text-align: center; padding: 6px 4px;
+      background: var(--card); border: 2px solid #e4e6eb; border-radius: 12px; font-size: 13px; line-height: 1.2; cursor: pointer; transition: background 0.08s, border-color 0.08s; }
+    .tile.checked { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: bold; }
+    .hint { color: var(--muted); font-size: 12px; text-align: center; margin-top: 12px; }
+
+    /* Cột Thêm: gõ số rồi bấm nút dấu để đổi +/- (bàn phím số iOS không có dấu trừ), hoặc bấm -5/+5.
+       2 dòng: tên ở trên, nút ở dưới (1 dòng thì tên bị bóp còn ~26px ở màn 360px) */
+    .them-row { display: grid; grid-template-columns: 44px 44px 1fr 44px; gap: 4px 6px; align-items: center; background: var(--card); border-radius: 12px; padding: 6px 8px; margin-bottom: 6px; }
+    .them-name { grid-column: 1 / -1; min-width: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .step-btn { height: 36px; border: none; border-radius: 10px; background: var(--bg); color: #1c1e21; font-size: 14px; font-weight: bold; cursor: pointer; padding: 0; }
+    .step-btn:active, .sign-btn:active { transform: scale(0.94); }
+    .sign-btn { width: 44px; height: 36px; border: none; border-radius: 10px; font-size: 20px; font-weight: bold; cursor: pointer; flex: none;
+      background: #e8f5e9; color: var(--green); }
+    .sign-btn.neg { background: #ffebee; color: var(--red); }
+    .them-input { width: 100%; min-width: 0; height: 36px; padding: 4px; border-radius: 10px; border: 1px solid #ccd0d5; text-align: center; font-size: 15px; outline: none; flex: none; }
+    .them-input:focus { border-color: var(--blue); }
+    .them-row.nonzero .them-input { border-color: var(--green); color: var(--green); font-weight: bold; }
+    .them-row.nonzero.neg .them-input { border-color: var(--red); color: var(--red); }
+
+    .btn-submit { position: fixed; bottom: 12px; left: 12px; right: 12px; background: var(--blue); color: #fff; border: none; padding: 16px;
+      font-size: 16px; font-weight: bold; border-radius: 14px; cursor: pointer; box-shadow: 0 4px 10px rgba(24,119,242,0.3); z-index: 1000; display: none; }
+    .btn-submit:active { background: #166fe5; }
+    .btn-submit:disabled { background: #bcc0c4; box-shadow: none; }
+  </style>
+</head>
+<body>
+  <div class="app-header">
+    <h2>📋 TICK MENU</h2>
+    <div class="grand-total" id="grandTotalText">Tổng: 0k</div>
+  </div>
+
+  <div id="loader">Đang tải Menu... ⏳</div>
+  <div id="app">
+    <nav id="sideNav"></nav>
+    <main id="panel"></main>
+  </div>
+  <button class="btn-submit" id="submitBtn" onclick="submitAll()">💳 XÁC NHẬN & CHECKOUT</button>
+
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script>
+    let orderState = {};   // row -> [mIndex, ...]
+    let themState = {};    // row -> số tiền Thêm (k), đã có dấu
+    let negState = {};     // row -> true nếu dòng đang ở dấu trừ
+    let menuDataList = [];
+    let allUsers = [];
+    let activeTab = null;  // mIndex của món đang xem, hoặc 'them'
+    let initData = '';
+
+    const SUBMIT_LABEL = '💳 XÁC NHẬN & CHECKOUT';
+
+    // Apps Script web app (JSON API ở doPost ?api=1). Body text/plain để không có CORS preflight.
+    const API_URL = 'https://script.google.com/macros/s/AKfycbyE3MCzlJhNWurFhzc4AEqLxUgplX3wz_umCUiwH1vMmIkfUuuUB4st12PIZNurObAT/exec?api=1';
+
+    function api(fn, extra) {
+      return fetch(API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(Object.assign({ fn: fn, initData: initData }, extra || {}))
+      })
+        .then(r => { if (!r.ok) throw new Error('Máy chủ lỗi HTTP ' + r.status); return r.json(); })
+        .then(j => { if (!j.ok) throw new Error(j.error || 'Lỗi không rõ'); return j.data; });
+    }
+
+    // telegram-web-app.js tự đọc initData từ #tgWebAppData; dự phòng tự đọc hash
+    function getInitData() {
+      const direct = window.Telegram && Telegram.WebApp && Telegram.WebApp.initData;
+      if (direct) return direct;
+      const m = location.hash.replace(/^#/, '').match(/(?:^|&)tgWebAppData=(.*?)(?=&tgWebApp|$)/);
+      if (!m) return '';
+      return m[1].includes('=') ? m[1] : decodeURIComponent(m[1]);
+    }
+
+    function showError(msg) {
+      const loader = document.getElementById('loader');
+      loader.style.display = 'block';
+      loader.innerText = '⚠️ ' + msg;
+      document.getElementById('app').classList.remove('ready');
+      document.getElementById('submitBtn').style.display = 'none';
+    }
+
+    function esc(s) {
+      return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function haptic(kind) {
+      const tg = window.Telegram && Telegram.WebApp;
+      if (!tg || !tg.HapticFeedback) return;
+      if (kind === 'select') tg.HapticFeedback.selectionChanged();
+      else tg.HapticFeedback.impactOccurred('light');
+    }
+
+    setupInteraction(); // Gắn listener chạm/kéo 1 lần duy nhất
+
+    initData = getInitData();
+    if (!initData) showError('Hãy mở trang này từ nút /order trong Telegram.');
+    else api('getOrderData').then(renderUI).catch(err => showError((err && err.message) || String(err)));
+
+    function renderUI(data) {
+      allUsers = data.users;
+      menuDataList = data.menu;
+      activeTab = menuIndexes().length ? menuIndexes()[0] : 'them';
+      document.getElementById('loader').style.display = 'none';
+      document.getElementById('app').classList.add('ready');
+      document.getElementById('submitBtn').style.display = 'block';
+      const tg = window.Telegram && Telegram.WebApp;
+      if (tg) {
+        if (tg.ready) tg.ready();
+        if (tg.expand) tg.expand();
+        if (tg.disableVerticalSwipes) tg.disableVerticalSwipes(); // Kéo dọc không đóng mini app
+      }
+      render();
+    }
+
+    // Chỉ số các món có tên (giữ nguyên mIndex gốc vì server dùng nó làm vị trí cột)
+    function menuIndexes() {
+      return menuDataList.map((n, i) => i).filter(i => menuDataList[i] && String(menuDataList[i]).trim() !== '');
+    }
+
+    function extractPrice(menuName) {
+      let match = menuName.match(/\((\d+)k?\)/i) || menuName.match(/(\d+)\s*k/i);
+      return match ? parseInt(match[1], 10) : 0;
+    }
+
+    function shortName(menuName) {
+      return menuName.replace(/\(\s*\d+\s*k?\s*\)/ig, '').trim() || menuName;
+    }
+
+    function countFor(mIndex) {
+      let n = 0;
+      for (let row in orderState) if (orderState[row].includes(mIndex)) n++;
+      return n;
+    }
+
+    function themTotals() {
+      let count = 0, amount = 0;
+      allUsers.forEach(u => { const v = themState[u.row] || 0; if (v !== 0) { count++; amount += v; } });
+      return { count, amount };
+    }
+
+    function grandTotal() {
+      let total = themTotals().amount;
+      menuIndexes().forEach(i => total += countFor(i) * extractPrice(menuDataList[i]));
+      return total;
+    }
+
+    function render() {
+      renderPanel();
+      renderTotals(); // Cũng vẽ lại thanh bên
+    }
+
+    function renderNav() {
+      let html = '';
+      menuIndexes().forEach(i => {
+        const name = menuDataList[i], count = countFor(i), price = extractPrice(name);
+        html += `<div class="nav-btn ${activeTab === i ? 'active' : ''}" onclick="selectTab(${i})">${esc(shortName(name))}`
+              + (price ? `<span class="nav-price">${price}k</span>` : '')
+              + (count ? `<span class="nav-count">${count}</span>` : '') + `</div>`;
+      });
+      const t = themTotals();
+      html += `<div class="nav-btn nav-them ${activeTab === 'them' ? 'active' : ''}" onclick="selectTab('them')">💸 Thêm`
+            + `<span class="nav-price">+/-</span>` + (t.count ? `<span class="nav-count">${t.count}</span>` : '') + `</div>`;
+      document.getElementById('sideNav').innerHTML = html;
+    }
+
+    function renderPanel() {
+      const panel = document.getElementById('panel');
+      if (activeTab === 'them') {
+        let html = `<div class="panel-head"><div><div class="panel-title">💸 Cột Thêm (+/-)</div>
+                      <div class="panel-sub" id="panelSub"></div></div>
+                      <div class="head-actions"><button class="mini-btn" onclick="clearThem()">Xóa hết</button></div></div>`;
+        allUsers.forEach(u => {
+          const v = Math.abs(themState[u.row] || 0), neg = !!negState[u.row];
+          html += `<div class="them-row ${v ? 'nonzero' : ''} ${neg ? 'neg' : ''}" id="themrow_${u.row}">
+                     <span class="them-name">${esc(u.name)}</span>
+                     <button class="sign-btn ${neg ? 'neg' : ''}" id="sign_${u.row}" onclick="toggleSign(${u.row})">${neg ? '−' : '+'}</button>
+                     <button class="step-btn" onclick="stepThem(${u.row}, -5)">−5</button>
+                     <input type="number" inputmode="decimal" id="them_${u.row}" class="them-input" placeholder="0"
+                            value="${v || ''}" oninput="setThem(${u.row}, this.value)">
+                     <button class="step-btn" onclick="stepThem(${u.row}, 5)">+5</button>
+                   </div>`;
+        });
+        panel.innerHTML = html;
+        return;
+      }
+      const name = menuDataList[activeTab];
+      let html = `<div class="panel-head"><div><div class="panel-title">🍽️ ${esc(shortName(name))}</div>
+                    <div class="panel-sub" id="panelSub"></div></div>
+                    <div class="head-actions">
+                      <button class="mini-btn" onclick="setAll(true)">Chọn hết</button>
+                      <button class="mini-btn" onclick="setAll(false)">Bỏ hết</button>
+                    </div></div><div class="tile-grid">`;
+      allUsers.forEach(u => {
+        const on = (orderState[u.row] || []).includes(activeTab);
+        html += `<div class="tile ${on ? 'checked' : ''}" data-row="${u.row}">${esc(u.name)}</div>`;
+      });
+      html += `</div><div class="hint">Chạm để chọn • Kéo ngón tay qua nhiều tên để chọn nhanh</div>`;
+      panel.innerHTML = html;
+    }
+
+    // Cập nhật số liệu + thanh bên (không dựng lại lưới, để thao tác kéo không bị gián đoạn)
+    function renderTotals() {
+      const total = grandTotal();
+      document.getElementById('grandTotalText').innerText = `Tổng: ${total}k`;
+      const btn = document.getElementById('submitBtn');
+      if (!btn.disabled) btn.innerText = total ? `${SUBMIT_LABEL} • ${total}k` : SUBMIT_LABEL;
+      const sub = document.getElementById('panelSub');
+      if (sub) {
+        if (activeTab === 'them') {
+          const t = themTotals();
+          sub.innerText = t.count ? `${t.count} người • ${t.amount > 0 ? '+' : ''}${t.amount}k` : '0 người';
+        } else {
+          const c = countFor(activeTab), p = extractPrice(menuDataList[activeTab]);
+          sub.innerText = `${p ? p + 'k • ' : ''}${c} người${c && p ? ' • ' + c * p + 'k' : ''}`;
+        }
+      }
+      renderNav();
+    }
+
+    function selectTab(tab) {
+      if (tab === activeTab) return;
+      activeTab = tab;
+      haptic('select');
+      render();
+      window.scrollTo({ top: 0 });
+    }
+
+    function setTick(row, on) {
+      const ticks = orderState[row] || (orderState[row] = []);
+      const idx = ticks.indexOf(activeTab);
+      if (on && idx === -1) ticks.push(activeTab);
+      else if (!on && idx > -1) ticks.splice(idx, 1);
+      else return false;
+      return true;
+    }
+
+    function setAll(on) {
+      allUsers.forEach(u => setTick(u.row, on));
+      document.querySelectorAll('.tile').forEach(t => t.classList.toggle('checked', on));
+      haptic();
+      renderTotals();
+    }
+
+    // Ô nhập luôn hiện số dương; dấu nằm ở nút +/- (gõ "-10" vẫn được: tự chuyển sang dấu trừ)
+    function setThem(row, value) {
+      let v = parseFloat(value) || 0;
+      if (v < 0) {
+        v = -v;
+        negState[row] = true;
+        const inp = document.getElementById(`them_${row}`);
+        if (inp) inp.value = v;
+      }
+      themState[row] = negState[row] ? -v : v;
+      paintThemRow(row);
+      renderTotals();
+    }
+
+    function toggleSign(row) {
+      negState[row] = !negState[row];
+      themState[row] = (negState[row] ? -1 : 1) * Math.abs(themState[row] || 0);
+      paintThemRow(row);
+      haptic();
+      renderTotals();
+    }
+
+    // -5/+5 cộng vào số đã có dấu; qua 0 thì nút dấu đổi theo (về 0 giữ dấu cũ)
+    function stepThem(row, d) {
+      const v = (themState[row] || 0) + d;
+      if (v !== 0) negState[row] = v < 0;
+      themState[row] = v;
+      const inp = document.getElementById(`them_${row}`);
+      if (inp) inp.value = Math.abs(v) || '';
+      paintThemRow(row);
+      haptic();
+      renderTotals();
+    }
+
+    function paintThemRow(row) {
+      const neg = !!negState[row];
+      const r = document.getElementById(`themrow_${row}`);
+      if (r) { r.classList.toggle('nonzero', (themState[row] || 0) !== 0); r.classList.toggle('neg', neg); }
+      const b = document.getElementById(`sign_${row}`);
+      if (b) { b.classList.toggle('neg', neg); b.innerText = neg ? '−' : '+'; }
+    }
+
+    function clearThem() {
+      themState = {};
+      negState = {};
+      render();
+    }
+
+    // CHẠM / KÉO BẰNG POINTER EVENTS (cảm ứng + chuột):
+    // chạm 1 ô -> đổi trạng thái ngay; kéo tiếp qua ô khác (mọi hướng) -> áp cùng trạng thái đó.
+    // Lưới có touch-action: none nên trình duyệt không cướp cử chỉ; cuộn trang bằng cách kéo ngoài lưới.
+    function setupInteraction() {
+      let drag = null; // { id, on, touched }
+
+      const apply = (tile) => {
+        if (!tile || drag.touched.has(tile)) return;
+        drag.touched.add(tile);
+        if (setTick(tile.getAttribute('data-row'), drag.on)) {
+          tile.classList.toggle('checked', drag.on);
+          haptic();
+          renderTotals();
+        }
+      };
+
+      document.addEventListener('pointerdown', e => {
+        const tile = e.target.closest && e.target.closest('.tile');
+        if (!tile || (e.pointerType === 'mouse' && e.button !== 0)) return;
+        e.preventDefault();
+        // Cảm ứng tự "capture" pointer vào ô đầu tiên: nhả ra, hit-test theo vị trí ngón tay
+        if (tile.hasPointerCapture && tile.hasPointerCapture(e.pointerId)) tile.releasePointerCapture(e.pointerId);
+        drag = { id: e.pointerId, on: !tile.classList.contains('checked'), touched: new Set() };
+        apply(tile);
+      });
+
+      document.addEventListener('pointermove', e => {
+        if (!drag || e.pointerId !== drag.id) return;
+        const hit = document.elementFromPoint(e.clientX, e.clientY);
+        apply(hit && hit.closest('.tile'));
+      });
+
+      const end = e => { if (drag && e.pointerId === drag.id) drag = null; };
+      document.addEventListener('pointerup', end);
+      document.addEventListener('pointercancel', end);
+    }
+
+    function submitAll() {
+      const btn = document.getElementById('submitBtn');
+      const finalOrders = [];
+      allUsers.forEach(u => {
+        const ticks = (orderState[u.row] || []).slice();
+        const themVal = themState[u.row] || 0;
+        if (ticks.length > 0 || themVal !== 0) finalOrders.push({ row: u.row, ticks: ticks, them: themVal });
+      });
+
+      if (finalOrders.length === 0) {
+        alert("Chưa có món nào được chọn hoặc chưa nhập số tiền nào!");
+        return;
+      }
+
+      btn.innerText = "⏳ Đang xử lý..."; btn.disabled = true;
+      api('submitOrder', { orders: finalOrders })
+        .then(() => {
+          btn.innerText = "✅ THÀNH CÔNG!";
+          haptic();
+          setTimeout(() => {
+            // Reset toàn bộ: tick, cột Thêm, badge và Tổng
+            orderState = {};
+            themState = {};
+            negState = {};
+            btn.disabled = false;
+            render();
+          }, 1500);
+        })
+        .catch(err => {
+          alert("Lỗi: " + ((err && err.message) || err));
+          btn.disabled = false;
+          renderTotals();
+        });
+    }
+  </script>
+</body>
+</html>
